@@ -590,6 +590,215 @@ test('maze import and applying the editor preserve the base', async () => {
         await f.close();
     }
 });
+test('applying field editor tools saves the whole edited maze and its initial robot position', async () => {
+    const f = await openApp();
+    let reopened;
+    try {
+        const { app, document, window } = f;
+        const { editFieldBtn, fieldEditorCanvas, applyFieldBtn, fieldEditorModal, resetBtn } =
+            app.elements;
+        // The editor must map CSS-scaled canvas clicks to the actual field cells.
+        fieldEditorCanvas.getBoundingClientRect = () => ({
+            left: 20,
+            top: 40,
+            width: 90,
+            height: 90,
+        });
+        function edit(tool, x, y) {
+            document.querySelector(`[data-tool="${tool}"]`).click();
+            fieldEditorCanvas.dispatchEvent(
+                new window.MouseEvent('click', { clientX: 35 + x * 30, clientY: 55 + y * 30 })
+            );
+        }
+
+        app.parseMazeFile('2x.\n...\n..b', 'sample.maz');
+        app.robot.forward();
+        app.robot.paint();
+        app.robot.turnRight();
+        editFieldBtn.click();
+        edit('wall', 1, 1);
+        edit('target', 0, 2);
+        edit('base', 2, 1);
+        edit('robot', 2, 0);
+        edit('erase', 1, 0);
+        assert.equal(app.field.isWall(1, 1), false);
+        assert.equal(app.field.isTarget(1, 0), true);
+
+        applyFieldBtn.click();
+        assert.equal(fieldEditorModal.classList.contains('active'), false);
+        assert.equal(app.field.isWall(1, 1), true);
+        assert.equal(app.field.isTarget(0, 2), true);
+        assert.equal(app.field.isTarget(1, 0), false);
+        assert.equal(app.field.isBase(2, 1), true);
+        assert.equal(app.field.isBase(2, 2), false);
+        assert.equal(app.field.painted.size, 0);
+        assert.equal(app.robot.field, app.field);
+        assert.equal(app.renderer.field, app.field);
+        assert.equal(app.robot.startX, 2);
+        assert.equal(app.robot.startY, 0);
+        assert.equal(app.robot.startDirection, 1);
+        app.robot.turnRight();
+        resetBtn.click();
+        assert.equal(app.robot.x, 2);
+        assert.equal(app.robot.y, 0);
+        assert.equal(app.robot.direction, 1);
+
+        editFieldBtn.click();
+        assert.equal(app.tempField.isWall(1, 1), true);
+        assert.equal(app.tempField.isTarget(0, 2), true);
+        assert.equal(app.tempField.isBase(2, 1), true);
+        edit('erase', 1, 1);
+        app.elements.closeFieldEditorBtn.click();
+        assert.equal(app.field.isWall(1, 1), true);
+
+        document.getElementById('shareTaskBtn').click();
+        reopened = await openApp('../dist/index.html', {
+            url: document.getElementById('taskLink').value,
+        });
+        assert.equal(reopened.app.field.isWall(1, 1), true);
+        assert.equal(reopened.app.field.isTarget(0, 2), true);
+        assert.equal(reopened.app.field.isBase(2, 1), true);
+        assert.equal(reopened.app.robot.startX, 2);
+        assert.equal(reopened.app.robot.startDirection, 1);
+    } finally {
+        await reopened?.close();
+        await f.close();
+    }
+});
+
+test('the field editor keeps an invalid draft open until the robot has a free start cell', async () => {
+    const f = await openApp();
+    try {
+        const { app, document, window } = f;
+        const {
+            editFieldBtn,
+            fieldEditorCanvas,
+            applyFieldBtn,
+            fieldEditorModal,
+            fieldEditorStatus,
+        } = app.elements;
+        fieldEditorCanvas.getBoundingClientRect = () => ({
+            left: 0,
+            top: 0,
+            width: 80,
+            height: 80,
+        });
+        editFieldBtn.click();
+        fieldEditorCanvas.dispatchEvent(new window.MouseEvent('click', { clientX: 5, clientY: 5 }));
+        let downloads = 0;
+        window.URL.createObjectURL = () => {
+            downloads++;
+            return 'blob:invalid-maze';
+        };
+        app.elements.saveFieldBtn.click();
+        assert.equal(downloads, 0);
+        assert.match(fieldEditorStatus.textContent, /Не удалось сохранить карту/);
+        applyFieldBtn.click();
+        assert.equal(fieldEditorModal.classList.contains('active'), true);
+        assert.match(fieldEditorStatus.textContent, /свободной клетке/);
+        assert.equal(app.field.isWall(0, 0), false);
+
+        document.querySelector('[data-tool="robot"]').click();
+        fieldEditorCanvas.dispatchEvent(
+            new window.MouseEvent('click', { clientX: 15, clientY: 5 })
+        );
+        applyFieldBtn.click();
+        assert.equal(fieldEditorModal.classList.contains('active'), false);
+        assert.equal(app.field.isWall(0, 0), true);
+        assert.equal(app.robot.startX, 1);
+        assert.equal(app.robot.startY, 0);
+    } finally {
+        await f.close();
+    }
+});
+test('saving a draft map downloads the pending edits and the file can be loaded again', async () => {
+    const f = await openApp();
+    try {
+        const { app, window } = f;
+        let savedBlob, savedName;
+        window.URL.createObjectURL = (blob) => {
+            savedBlob = blob;
+            return 'blob:maze-file';
+        };
+        window.URL.revokeObjectURL = () => {};
+        window.HTMLAnchorElement.prototype.click = function () {
+            savedName = this.download;
+        };
+        app.parseMazeFile('2..\n.b.\n..x', 'sample.maz');
+        app.editor.setValue('main{right;}');
+        app.elements.editFieldBtn.click();
+        app.elements.fieldEditorCanvas.getBoundingClientRect = () => ({
+            left: 0,
+            top: 0,
+            width: 90,
+            height: 90,
+        });
+        app.elements.fieldEditorCanvas.dispatchEvent(
+            new window.MouseEvent('click', { clientX: 75, clientY: 15 })
+        );
+        app.elements.saveFieldBtn.click();
+        assert.equal(savedName, 'maze.maz');
+        assert.equal(await savedBlob.text(), '2.w\r\n.b.\r\n..x\r\n');
+        assert.equal(app.field.isWall(2, 0), false);
+        assert.equal(app.elements.fieldEditorModal.classList.contains('active'), true);
+        assert.match(app.elements.fieldEditorStatus.textContent, /передан браузеру/);
+        app.elements.closeFieldEditorBtn.click();
+
+        const selection = new window.DataTransfer();
+        selection.items.add(new window.File([await savedBlob.text()], savedName));
+        const input = app.elements.mazeFileInput;
+        input.files = selection.files;
+        input.dispatchEvent(new window.Event('change', { bubbles: true }));
+        await window.happyDOM.waitUntilComplete();
+        assert.equal(app.field.isWall(2, 0), true);
+        assert.equal(app.field.isBase(1, 1), true);
+        assert.equal(app.field.isTarget(2, 2), true);
+        assert.equal(app.robot.startDirection, 1);
+        assert.equal(app.elements.codeEditor.value, 'main{right;}');
+    } finally {
+        await f.close();
+    }
+});
+
+test('saving from the field panel preserves the initial task in JSON when needed', async () => {
+    const f = await openApp();
+    try {
+        const { app, window } = f;
+        let savedBlob, savedName;
+        window.URL.createObjectURL = (blob) => {
+            savedBlob = blob;
+            return 'blob:maze-file';
+        };
+        window.URL.revokeObjectURL = () => {};
+        window.HTMLAnchorElement.prototype.click = function () {
+            savedName = this.download;
+        };
+        app.parseMazeFile('2x.\n...\n...', 'sample.maz');
+        app.field.setBase(0, 0);
+        app.robot.forward();
+        app.robot.paint();
+        app.robot.turnRight();
+        app.elements.saveMazeBtn.click();
+        assert.equal(savedName, 'maze.json');
+        assert.equal(app.robot.x, 1);
+        assert.equal(app.robot.direction, 2);
+        assert.equal(app.field.isPainted(1, 0), true);
+
+        const selection = new window.DataTransfer();
+        selection.items.add(new window.File([await savedBlob.text()], savedName));
+        const input = app.elements.mazeFileInput;
+        input.files = selection.files;
+        input.dispatchEvent(new window.Event('change', { bubbles: true }));
+        await window.happyDOM.waitUntilComplete();
+        assert.equal(app.field.isBase(0, 0), true);
+        assert.equal(app.field.isTarget(1, 0), true);
+        assert.equal(app.field.painted.size, 0);
+        assert.equal(app.robot.x, 0);
+        assert.equal(app.robot.direction, 1);
+    } finally {
+        await f.close();
+    }
+});
 test('Step errors retain the error status instead of claiming success', async () => {
     const f = await openApp();
     try {

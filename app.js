@@ -1,6 +1,8 @@
 import { Field, Robot, FieldRenderer } from './robot.js';
 import { Interpreter } from './interpreter.js';
-import { parseMaze } from './maze.js';
+import { decodeMaze } from './maze.js';
+import { encodeMazeFile } from './files/maze-file.js';
+import { FileDownloader } from './ui/file-download.js';
 import { ProgramConsole } from './ui/program-console.js';
 import { formatCode } from './language/formatter.js';
 import { diagnostic } from './language/errors.js';
@@ -46,6 +48,7 @@ class App {
             fieldSize: document.getElementById('fieldSize'),
             editFieldBtn: document.getElementById('editFieldBtn'),
             loadMazeBtn: document.getElementById('loadMazeBtn'),
+            saveMazeBtn: document.getElementById('saveMazeBtn'),
             mazeFileInput: document.getElementById('mazeFileInput'),
 
             // Статус
@@ -68,7 +71,9 @@ class App {
             fieldEditorModal: document.getElementById('fieldEditorModal'),
             closeFieldEditorBtn: document.getElementById('closeFieldEditorBtn'),
             fieldEditorCanvas: document.getElementById('fieldEditorCanvas'),
+            fieldEditorStatus: document.getElementById('fieldEditorStatus'),
             clearFieldBtn: document.getElementById('clearFieldBtn'),
+            saveFieldBtn: document.getElementById('saveFieldBtn'),
             applyFieldBtn: document.getElementById('applyFieldBtn'),
         };
 
@@ -161,6 +166,7 @@ class App {
         this.programFile = new ProgramFileDialog({
             getSource: () => this.elements.codeEditor.value,
         });
+        this.mazeDownloader = new FileDownloader();
         this.taskShare = new TaskShareDialog({
             getTask: () => ({
                 field: this.field,
@@ -274,6 +280,7 @@ class App {
         elements.loadMazeBtn.addEventListener('click', () => {
             elements.mazeFileInput.click();
         });
+        elements.saveMazeBtn.addEventListener('click', () => this.saveMazeFile());
 
         elements.mazeFileInput.addEventListener('change', (e) => {
             const file = e.target.files[0];
@@ -302,6 +309,7 @@ class App {
         elements.applyFieldBtn.addEventListener('click', () => {
             this.applyFieldChanges();
         });
+        elements.saveFieldBtn.addEventListener('click', () => this.saveMazeFile());
 
         // Инструменты редактора поля
         document.querySelectorAll('.tool-btn').forEach((btn) => {
@@ -323,7 +331,7 @@ class App {
         document.querySelectorAll('.modal').forEach((modal) => {
             modal.addEventListener('click', (e) => {
                 if (e.target === modal) {
-                    modal.classList.remove('active');
+                    this.hideModal(modal.id);
                 }
             });
         });
@@ -534,6 +542,7 @@ class App {
 
     hideModal(id) {
         document.getElementById(id).classList.remove('active');
+        if (id === 'fieldEditorModal') this.tempField = null;
     }
 
     // Редактор поля
@@ -552,8 +561,11 @@ class App {
         }
 
         this.tempField.setBase(this.field.baseX, this.field.baseY);
-        this.tempRobotX = this.robot.x;
-        this.tempRobotY = this.robot.y;
+        this.tempStart = {
+            x: this.robot.startX,
+            y: this.robot.startY,
+            direction: this.robot.startDirection,
+        };
 
         this.renderFieldEditor();
         this.showModal('fieldEditorModal');
@@ -563,6 +575,7 @@ class App {
         const canvas = this.elements.fieldEditorCanvas;
         const ctx = canvas.getContext('2d');
         const field = this.tempField;
+        this.elements.fieldEditorStatus.textContent = '';
 
         const cellSize = 50;
         const size = cellSize * field.size;
@@ -620,8 +633,8 @@ class App {
         }
 
         // Робот
-        const rx = this.tempRobotX * cellSize + cellSize / 2;
-        const ry = this.tempRobotY * cellSize + cellSize / 2;
+        const rx = this.tempStart.x * cellSize + cellSize / 2;
+        const ry = this.tempStart.y * cellSize + cellSize / 2;
 
         ctx.fillStyle = colors.robot;
         ctx.beginPath();
@@ -640,10 +653,10 @@ class App {
 
         const canvas = this.elements.fieldEditorCanvas;
         const rect = canvas.getBoundingClientRect();
-        const cellSize = canvas.width / this.tempField.size;
+        if (!rect.width || !rect.height) return;
 
-        const x = Math.floor(((e.clientX - rect.left) * canvas.width) / rect.width / cellSize);
-        const y = Math.floor(((e.clientY - rect.top) * canvas.height) / rect.height / cellSize);
+        const x = Math.floor(((e.clientX - rect.left) * this.tempField.size) / rect.width);
+        const y = Math.floor(((e.clientY - rect.top) * this.tempField.size) / rect.height);
 
         if (x < 0 || x >= this.tempField.size || y < 0 || y >= this.tempField.size) return;
 
@@ -658,8 +671,8 @@ class App {
                 this.tempField.setBase(x, y);
                 break;
             case 'robot':
-                this.tempRobotX = x;
-                this.tempRobotY = y;
+                this.tempStart.x = x;
+                this.tempStart.y = y;
                 break;
             case 'target':
                 const isTarget = this.tempField.isTarget(x, y);
@@ -678,36 +691,42 @@ class App {
     applyFieldChanges() {
         if (!this.tempField) return;
 
-        // Копируем изменения в основное поле
-        this.field.clear();
-
-        for (let y = 0; y < this.tempField.size; y++) {
-            for (let x = 0; x < this.tempField.size; x++) {
-                const cell = this.tempField.getCell(x, y);
-                if (cell.wall) this.field.setWall(x, y, true);
-                if (cell.target) this.field.setTarget(x, y, true);
-            }
+        if (this.tempField.isWall(this.tempStart.x, this.tempStart.y)) {
+            this.elements.fieldEditorStatus.textContent =
+                'Робот должен стоять на свободной клетке.';
+            this.elements.fieldEditorStatus.classList.add('error');
+            return;
         }
 
-        this.field.setBase(this.tempField.baseX, this.tempField.baseY);
-
-        // Устанавливаем позицию робота
-        if (!this.field.isWall(this.tempRobotX, this.tempRobotY)) {
-            this.robot.x = this.tempRobotX;
-            this.robot.y = this.tempRobotY;
-        }
-
-        this.robot.saveStartPosition();
-        this.renderer.render();
-        this.updateStatus();
-
-        this.hideModal('fieldEditorModal');
+        this.applyMaze({ field: this.tempField, start: this.tempStart });
         this.log('Поле обновлено', 'success');
     }
 
     // =============================================
-    // Загрузка лабиринтов из файла
+    // Сохранение и загрузка лабиринтов
     // =============================================
+
+    saveMazeFile() {
+        const field = this.tempField ?? this.field;
+        const start = this.tempField
+            ? this.tempStart
+            : { x: this.robot.startX, y: this.robot.startY, direction: this.robot.startDirection };
+        let message, type;
+        try {
+            const { filename, content, type: mimeType } = encodeMazeFile(field, start);
+            this.mazeDownloader.download(new Blob([content], { type: mimeType }), filename);
+            message = `Файл «${filename}» передан браузеру для сохранения.`;
+            type = 'success';
+        } catch (error) {
+            message = `Не удалось сохранить карту: ${error.message}`;
+            type = 'error';
+        }
+        if (this.tempField) {
+            this.elements.fieldEditorStatus.textContent = message;
+            this.elements.fieldEditorStatus.classList.toggle('error', type === 'error');
+        }
+        this.log(message, type);
+    }
 
     loadMazeFromFile(file) {
         const reader = new FileReader();
@@ -726,7 +745,7 @@ class App {
 
     parseMazeFile(content, filename) {
         try {
-            const maze = parseMaze(content);
+            const maze = decodeMaze(content);
             const { width, height } = maze;
             this.applyMaze(maze);
             this.log(`Лабиринт «${filename}» загружен (${width}×${height})`, 'success');
@@ -752,6 +771,7 @@ class App {
         this.renderer.resize();
         this.updateStatus();
         this.setStatus('Готов к работе', 'ready');
+        this.hideModal('fieldEditorModal');
     }
 
     loadTaskFromLink() {

@@ -3,6 +3,7 @@ import {
     programFilename,
     suggestProgramFilename,
 } from '../files/program-file.js';
+import { FileDownloader } from './file-download.js';
 
 export class ProgramFileDialog {
     constructor({ getSource }) {
@@ -11,7 +12,7 @@ export class ProgramFileDialog {
         this.filename = document.getElementById('programFilename');
         this.encoding = document.getElementById('programEncoding');
         this.status = document.getElementById('saveProgramStatus');
-        this.downloadURL = null;
+        this.downloader = new FileDownloader();
         document.getElementById('saveCodeBtn').addEventListener('click', () => this.open());
         document
             .getElementById('closeSaveProgramBtn')
@@ -23,8 +24,6 @@ export class ProgramFileDialog {
         this.dialog.addEventListener('click', (event) => {
             if (event.target === this.dialog) this.dialog.close();
         });
-        // Keep the URL alive until the browser has consumed the download, then release it.
-        window.addEventListener('pagehide', () => this.releaseDownload());
     }
 
     get isOpen() {
@@ -40,24 +39,12 @@ export class ProgramFileDialog {
         this.filename.select();
     }
 
-    releaseDownload() {
-        if (this.downloadURL) URL.revokeObjectURL(this.downloadURL);
-        this.downloadURL = null;
-    }
-
     save() {
         try {
             const bytes = encodeProgramFile(this.getSource(), this.encoding.value);
             const filename = programFilename(this.filename.value);
             const file = new Blob([bytes], { type: `text/plain;charset=${this.encoding.value}` });
-            this.releaseDownload();
-            this.downloadURL = URL.createObjectURL(file);
-            const link = document.createElement('a');
-            link.href = this.downloadURL;
-            link.download = filename;
-            document.body.appendChild(link);
-            link.click();
-            link.remove();
+            this.downloader.download(file, filename);
             this.status.textContent = `Файл «${filename}» передан браузеру для сохранения.`;
         } catch (error) {
             this.status.textContent = `Не удалось сохранить код: ${error.message}`;

@@ -658,10 +658,14 @@ body {
 
 .modal-content.modal-large {
     max-width: 700px;
+    display: flex;
+    flex-direction: column;
+    max-height: 90vh;
 }
 
 .modal-header {
     display: flex;
+    flex-shrink: 0;
     align-items: center;
     justify-content: space-between;
     padding: 18px 24px;
@@ -694,6 +698,10 @@ body {
 .modal-body {
     padding: 24px;
     overflow-y: auto;
+}
+
+#fieldEditorModal .modal-body {
+    min-height: 0;
 }
 
 .task-dialog {
@@ -767,6 +775,7 @@ body {
    ============================================ */
 .editor-tools {
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
     margin-bottom: 16px;
 }
@@ -794,17 +803,35 @@ body {
 }
 
 #fieldEditorCanvas {
+    display: block;
     width: 100%;
     border-radius: var(--border-radius);
-    border: 1px solid var(--bg-light);
+    box-shadow: 0 0 0 1px var(--bg-light);
     cursor: crosshair;
 }
 
 .editor-actions {
     display: flex;
+    flex-shrink: 0;
+    flex-wrap: wrap;
     gap: 12px;
     justify-content: flex-end;
-    margin-top: 16px;
+    padding: 16px 24px;
+    border-top: 1px solid var(--bg-light);
+}
+
+#fieldEditorStatus {
+    flex-basis: 100%;
+    color: var(--text-secondary);
+    font-size: 13px;
+}
+
+#fieldEditorStatus.error {
+    color: var(--accent-danger);
+}
+
+#fieldEditorStatus:empty {
+    display: none;
 }
 
 /* ============================================

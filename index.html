@@ -88,6 +88,7 @@
                     <h2>🎮 Поле Робота</h2>
                     <div class="panel-actions">
                         <button class="btn-icon" id="loadMazeBtn" title="Загрузить лабиринт">📥</button>
+                        <button class="btn-icon" id="saveMazeBtn" type="button" title="Сохранить карту в файл" aria-label="Сохранить карту в файл">💾</button>
                         <select id="fieldSize">
                             <option value="5">5×5</option>
                             <option value="6">6×6</option>
@@ -99,7 +100,7 @@
                             <option value="15">15×15</option>
                         </select>
                         <button class="btn-icon" id="editFieldBtn" title="Редактировать поле">✏️</button>
-                        <input type="file" id="mazeFileInput" accept=".maz,.txt" style="display: none;">
+                        <input type="file" id="mazeFileInput" accept=".maz,.txt,.json" style="display: none;">
                     </div>
                 </div>
                 <div class="field-container">
@@ -219,10 +220,12 @@
                         <button class="tool-btn" data-tool="erase" title="Ластик">🧹</button>
                     </div>
                     <canvas id="fieldEditorCanvas"></canvas>
-                    <div class="editor-actions">
-                        <button class="btn btn-secondary" id="clearFieldBtn">Очистить поле</button>
-                        <button class="btn btn-primary" id="applyFieldBtn">Применить</button>
-                    </div>
+                </div>
+                <div class="editor-actions">
+                    <p id="fieldEditorStatus" role="status"></p>
+                    <button class="btn btn-secondary" id="clearFieldBtn">Очистить поле</button>
+                    <button class="btn btn-secondary" id="saveFieldBtn" type="button">Сохранить как файл</button>
+                    <button class="btn btn-primary" id="applyFieldBtn">Применить</button>
                 </div>
             </div>
         </div>
